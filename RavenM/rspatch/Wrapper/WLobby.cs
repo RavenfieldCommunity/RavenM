@@ -184,10 +184,10 @@ namespace RavenM.RSPatch.Wrapper
                 var teamInfo = GameManager.instance.gameInfo.team[i];
                 foreach (var slotReal in teamInfo.vehicleSlot)
                 {
-                    foreach (var a in slotReal.Value.AllPrefabs())
+                    foreach (var a in slotReal.Value.All())
                     {
                         var hash = a.GetHashCode().ToString();
-                        if (!networkGameObjects.ContainsKey(hash)) networkGameObjects.Add(hash, a);
+                        if (!networkGameObjects.ContainsKey(hash)) networkGameObjects.Add(hash, a.prefab);
                     }
                 }
             }

@@ -679,7 +679,7 @@ namespace RavenM
             if (Input.GetKeyDown(KeyCode.F7))
                 _showSpecificOutbound = !_showSpecificOutbound;
 
-            if (GameManager.instance != null && GameManager.IsIngame() && !isConnectedToServer && Settings.forceRepeatConnecting.Value && Time.time - whenStartConnecting > 23)
+            if (GameManager.instance != null && GameManager.IsIngame(out _) && !isConnectedToServer && Settings.forceRepeatConnecting.Value && Time.time - whenStartConnecting > 23)
             {
                 StartCoroutine(RepeatTryConnect());
                 Plugin.logger.LogInfo("Re-connecting for timeout in Update()");
@@ -687,7 +687,7 @@ namespace RavenM
 
             // AKA Tilde Key.
                 if (Input.GetKeyDown(PlaceMarkerKeybind)
-                    && GameManager.instance != null && GameManager.IsIngame()
+                    && GameManager.instance != null && GameManager.IsIngame(out _)
                     && !ActorManager.instance.player.dead
                     && ActorManager.instance.player.activeWeapon != null)
                 {
@@ -1739,9 +1739,9 @@ namespace RavenM
                                 break;
                             case PacketType.GameStateUpdate:
                                 {
-                                    switch (GameModeBase.activeGameMode.gameModeType)
+                                    switch (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName))
                                     {
-                                        case GameModeType.Battalion:
+                                        case BuiltInGameMode.Battle:
                                             {
                                                 var gameUpdatePacket = dataStream.ReadBattleStatePacket();
 
@@ -1771,7 +1771,7 @@ namespace RavenM
                                                 }
                                             }
                                             break;
-                                        case GameModeType.Domination:
+                                        case BuiltInGameMode.Domination:
                                             {
                                                 var gameUpdatePacket = dataStream.ReadDominationStatePacket();
 
@@ -1816,7 +1816,7 @@ namespace RavenM
                                                 }
                                             }
                                             break;
-                                        case GameModeType.PointMatch:
+                                        case BuiltInGameMode.PointMatch:
                                             {
                                                 var gameUpdatePacket = dataStream.ReadPointMatchStatePacket();
 
@@ -1834,7 +1834,7 @@ namespace RavenM
                                                 typeof(PointMatch).GetMethod("AddScore", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pointMatchObj, new object[] { 0, 0 });
                                             }
                                             break;
-                                        case GameModeType.Skirmish:
+                                        case BuiltInGameMode.Skirmish:
                                             {
                                                 var gameUpdatePacket = dataStream.ReadSkirmishStatePacket();
 
@@ -1868,7 +1868,7 @@ namespace RavenM
                                                 }
                                             }
                                             break;
-                                        case GameModeType.SpecOps:
+                                        case BuiltInGameMode.SpecOps:
                                             {
                                                 var gameUpdatePacket = dataStream.ReadSpecOpsStatePacket();
 
@@ -1967,7 +1967,7 @@ namespace RavenM
                                                 }
                                             }
                                             break;
-                                        case GameModeType.Haunted:
+                                        case BuiltInGameMode.Haunted:
                                             {
                                                 var gameUpdatePacket = dataStream.ReadHauntedStatePacket();
 
@@ -2028,7 +2028,8 @@ namespace RavenM
                                 {
                                     var flarePacket = dataStream.ReadFireFlarePacket();
 
-                                    if (GameModeBase.activeGameMode.gameModeType != GameModeType.SpecOps)
+                                    if (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName)
+                                        != BuiltInGameMode.SpecOps)
                                     {
                                         Plugin.logger.LogError("Attempted to fire flare while not in spec ops.");
                                         break;
@@ -2542,9 +2543,9 @@ namespace RavenM
 
             byte[] data = null;
 
-            switch (GameModeBase.activeGameMode.gameModeType)
+            switch (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName))
             {
-                case GameModeType.Battalion:
+                case BuiltInGameMode.Battle:
                     {
                         var battleObj = GameModeBase.activeGameMode as BattleMode;
 
@@ -2569,7 +2570,7 @@ namespace RavenM
                         data = memoryStream.ToArray();
                     }
                     break;
-                case GameModeType.Domination:
+                case BuiltInGameMode.Domination:
                     {
                         var dominationObj = GameModeBase.activeGameMode as DominationMode;
 
@@ -2603,7 +2604,7 @@ namespace RavenM
                         data = memoryStream.ToArray();
                     }
                     break;
-                case GameModeType.PointMatch:
+                case BuiltInGameMode.PointMatch:
                     {
                         var pointMatchObj = GameModeBase.activeGameMode as PointMatch;
 
@@ -2628,7 +2629,7 @@ namespace RavenM
                         data = memoryStream.ToArray();
                     }
                     break;
-                case GameModeType.Skirmish:
+                case BuiltInGameMode.Skirmish:
                     {
                         var skirmishObj = GameModeBase.activeGameMode as SkirmishMode;
 
@@ -2655,7 +2656,7 @@ namespace RavenM
                         data = memoryStream.ToArray();
                     }
                     break;
-                case GameModeType.SpecOps:
+                case BuiltInGameMode.SpecOps:
                     {
                         var specOpsObj = GameModeBase.activeGameMode as SpecOpsMode;
 
@@ -2724,7 +2725,7 @@ namespace RavenM
                         data = memoryStream.ToArray();
                     }
                     break;
-                case GameModeType.Haunted:
+                case BuiltInGameMode.Haunted:
                     {
                         var hauntedObj = GameModeBase.activeGameMode as SpookOpsMode;
 

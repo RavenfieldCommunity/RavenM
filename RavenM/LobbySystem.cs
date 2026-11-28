@@ -237,11 +237,12 @@ namespace RavenM
     [HarmonyPatch(typeof(InstantActionConfigMenu), "SetGameMode")]
     public class SetGameModePatch
     {
-        static void Postfix(GameObject prefab)
+        static void Postfix(GameModeInfo info)
         {
-            var mode = prefab.GetComponent<GameModeBase>();
-            LobbySystem.instance.currentGameMode = LobbySystem.instance.CheckGameMode(mode);
-            LobbySystem.instance.currentGameModeName = mode.gameModeName;
+            LobbySystem.instance.currentGameMode
+                = LobbySystem.instance.GetGameMode(info == null
+                    ? "" : info.name 
+                    , info.sourceMod.isOfficialContent);
         }
     }
 
@@ -485,14 +486,13 @@ namespace RavenM
         public bool RequestModReload = false;
 
         public BuiltInGameMode currentGameMode = BuiltInGameMode.Battle;
-        public string currentGameModeName = "";
 
         // used for mod config list to avoid set up game config too many times, list index is team index
         public List<Dictionary<VehicleSpawner.VehicleSpawnType, string>> currentVehicleList;
         public List<Dictionary<TurretSpawner.TurretSpawnType, string>> currentTurretList;
         public List<string> currentWeaponList;
         public List<string> currentSkinList;
-        public string currentMutatorList;
+        public List<string> currentMutatorList;
 
         /// <summary>
         /// Is the plugin changing the mod config, if yes, the patch will allow the action
@@ -554,6 +554,9 @@ namespace RavenM
         public static string HASH_LOBBYDATA_STARTED = "started";
         public static string HASH_LOBBYDATA_STARTED_YES = "yes";
         public static string HASH_LOBBYDATA_HOTJOIN = "hotjoin";
+        public static string HASH_LOBBYDATA_MUTATORCOUNT = "mutatorCount";
+        public static string HASH_LOBBYDATAH_MUTATOR = "mutatorConfig";
+
 
         private void Awake()
         {
@@ -583,27 +586,34 @@ namespace RavenM
             System.Diagnostics.Process.Start(Plugin.storageDirectoryPath);
         }
 
-        public BuiltInGameMode CheckGameMode(GameModeBase gameModeBase)
-        {
-            switch (gameModeBase.gameModeName)
+        public readonly Dictionary<BuiltInGameMode, string> BuiltInGameModeDict
+            = new Dictionary<BuiltInGameMode, string>()
             {
-                case "POINT MATCH":
-                    return BuiltInGameMode.PointMatch;
-                case "DOMINATION":
-                    return BuiltInGameMode.Domination;
-                case "SKIRMISH":
-                    return BuiltInGameMode.Skirmish;
-                case "BATTLE":
-                    return BuiltInGameMode.Battle;
-                case "SPEC OPS":
-                    return BuiltInGameMode.SpecOps;
-                case "HAUNTED":
-                    return BuiltInGameMode.Haunted;
-                case "TEST":
-                    return BuiltInGameMode.Test;
-                default:
-                    return BuiltInGameMode.None;
+                { BuiltInGameMode.None, "None"},
+                { BuiltInGameMode.PointMatch, "Point Match"},
+                {BuiltInGameMode.Domination, "Domination"},
+                {BuiltInGameMode.Skirmish, "Skirmish"},
+                {BuiltInGameMode.Battle, "Battle"},
+                {BuiltInGameMode.SpecOps, "Spec Ops"},
+                {BuiltInGameMode.Haunted, "Haunted"},
+                {BuiltInGameMode.Test, "Test"}
+            };
+
+        public BuiltInGameMode GetGameMode(string name, bool isOfficial = true)
+        {
+            foreach (var key in BuiltInGameModeDict.Keys)
+            {
+                if (BuiltInGameModeDict[key] == name)
+                    return key;
             }
+            return BuiltInGameMode.None;
+        }
+
+        public GameModeInfo GetGameModeInfo(BuiltInGameMode mode, bool isOfficial = true)
+        {
+            return GameManager.GetBuiltInGameModeByName(
+                mode == BuiltInGameMode.None
+                    ? BuiltInGameModeDict[BuiltInGameMode.Battle] : BuiltInGameModeDict[mode]);
         }
 
         public void SaveAndOpenErrorLogFile()
@@ -698,7 +708,7 @@ namespace RavenM
             currentTurretList = new List<Dictionary<TurretSpawner.TurretSpawnType, string>>();
             currentWeaponList = new List<string>();
             currentSkinList = new List<string>();
-            currentMutatorList = "";
+            currentMutatorList = new List<string>();
             for (int i = 0; i < 2; i++)
             {
                 currentVehicleList.Add(new Dictionary<VehicleSpawner.VehicleSpawnType, string>());
@@ -1023,7 +1033,7 @@ namespace RavenM
             Plugin.logger.LogInfo("Check game parameters");
             // TO DO: further check for some modded game mode
             // can you fxxkin believe when you restart and back to here from ingame, the game mode is wrong one, the default value??? so the non-host client will stick into wrong mode. of course this is also because the game mode is set only when its changed
-            instantActionConfigMenu.Method("SetGameMode", GameManager.GetBuiltInGameModeByName(LobbySystem.instance.currentGameModeName)).GetValue();
+            instantActionConfigMenu.Method("SetGameMode", GetGameModeInfo(currentGameMode)).GetValue();
 
             instantActionConfigMenu.Method("StartGame").GetValue();
         }
@@ -1103,7 +1113,7 @@ namespace RavenM
 
             if (IsLobbyOwner)
             {
-                SetLobbyDataDedup("gameMode", currentGameModeName);
+                SetLobbyDataDedup("gameMode", BuiltInGameModeDict[currentGameMode]);
                 SetLobbyDataDedup("nightMode", nightToggle.isOn.ToString());
                 SetLobbyDataDedup("botAmountEagle", instantActionConfigMenu.Field("botAmountEagleIF").GetValue<TMP_InputField>().text);
                 SetLobbyDataDedup("botAmountRaven", instantActionConfigMenu.Field("botAmountRavenIF").GetValue<TMP_InputField>().text);
@@ -1192,8 +1202,6 @@ namespace RavenM
                     SetLobbyDataDedup(i + "name", teamInfo.teamName == null ? (i == 0 ? "EAGLE" : "RAVEN") : teamInfo.teamName);
                 }
 
-                var enabledMutators = new List<int>();
-                ModManager.instance.loadedMutators.Sort((x, y) => x.name.CompareTo(y.name));
 
                 for (int i = 0; i < ModManager.instance.loadedMutators.Count; i++)
                 {
@@ -1202,26 +1210,31 @@ namespace RavenM
                     if (!GameManager.instance.gameInfo.activeMutators.Contains(mutator))
                         continue;
 
-                    int id = i;
-
-                    enabledMutators.Add(id);
-
                     var serializedMutators = new JSONArray();
-                    var a = ModManager.instance.mutatorConfiguration[mutator];
+                    foreach (var item in GameManager.instance.gameInfo.activeMutators)
                     {
-                        JSONNode node = new JSONString(item.SerializeValue());
-                        serializedMutators.Add(node);
+                        var serializedMutator = new SerializedMutatorInfo(item);
+                        serializedMutators.Add(new JSONString(JsonUtility.ToJson(serializedMutator)));
                     }
 
-                    SetLobbyDataDedup(id + "config", serializedMutators.ToString());
+                    SetLobbyDataDedup(i + "mutatorConfig", serializedMutators.ToString());
                 }
-                SetLobbyDataDedup("mutators", string.Join(",", enabledMutators.ToArray()));
+
+                for (int i = 0; i < GameManager.instance.gameInfo.activeMutators.Count; i++)
+                {
+                    var serializedMutator = new SerializedMutatorInfo(
+                        GameManager.instance.gameInfo.activeMutators.ElementAt(i));
+                    SetLobbyDataDedup(i + HASH_LOBBYDATAH_MUTATOR
+                        , JsonUtility.ToJson(serializedMutator));
+                }
+                SetLobbyDataDedup(HASH_LOBBYDATA_MUTATORCOUNT
+                    , GameManager.instance.gameInfo.activeMutators.Count.ToString());
             }
             else if (SteamMatchmaking.GetLobbyMemberData(ActualLobbyID, SteamUser.GetSteamID(), "loaded") == "yes")
             {
-                var modeType = SteamMatchmaking.GetLobbyData(ActualLobbyID, "gameMode");
-                if (modeType != currentGameModeName)  // FIXME: the game mode should be chosen after the map is selected?
-                    instantActionConfigMenu.Method("SetGameMode", GameManager.GetBuiltInGameModeByName(modeType)).GetValue();
+                var modeType = GetGameMode(SteamMatchmaking.GetLobbyData(ActualLobbyID, "gameMode"));
+                if (modeType != currentGameMode)  // FIXME: the game mode should be chosen after the map is selected?
+                    instantActionConfigMenu.Method("SetGameMode", GetGameModeInfo(modeType)).GetValue();
                 var isNightEnable = bool.Parse(SteamMatchmaking.GetLobbyData(ActualLobbyID, "nightMode"));
                 InstantActionConfigMenu.instance.ToggleNight(isNightEnable);
                 nightToggle.isOn = isNightEnable;
@@ -1232,7 +1245,7 @@ namespace RavenM
                 instantActionConfigMenu.Field("gameLengthDD").GetValue<TMP_Dropdown>().value = int.Parse(SteamMatchmaking.GetLobbyData(ActualLobbyID, "gameLength"));
 
                 // For SpecOps.
-                if (modeType == "SPEC OPS")
+                if (modeType == BuiltInGameMode.SpecOps)
                 {
                     playerTeamDD.value = int.Parse(SteamMatchmaking.GetLobbyData(ActualLobbyID, "team"));
                 }
@@ -1410,53 +1423,21 @@ namespace RavenM
                     teamInfo.teamColor = color;
                     teamInfo.teamName = SteamMatchmaking.GetLobbyData(ActualLobbyID, i + "name");
                 }
-
-                var targetMutatorList = SteamMatchmaking.GetLobbyData(LobbySystem.instance.ActualLobbyID, "mutators");
-                if (currentMutatorList != targetMutatorList)
-                {
-                    string[] enabledMutators = targetMutatorList.Split(',');
-                    GameManager.instance.gameInfo.activeMutators.Clear();
-                    foreach (var mutatorStr in enabledMutators)
-                    {
-                        if (mutatorStr == string.Empty)
-                            continue;
-
-                        int id = int.Parse(mutatorStr);
-
-                        for (int mutatorIndex = 0; mutatorIndex < ModManager.instance.loadedMutators.Count; mutatorIndex++)
-                        {
-                            var mutator = ModManager.instance.loadedMutators.ElementAt(mutatorIndex);
-
-                            if (id == mutatorIndex)
-                            {
-                                GameManager.instance.gameInfo.activeMutators.Add(mutator);
-
-                                string configStr = SteamMatchmaking.GetLobbyData(LobbySystem.instance.ActualLobbyID, mutatorIndex + "config");
-
-                                JSONArray jsonConfig = JSON.Parse(configStr).AsArray;
-                                List<string> configList = new List<string>();
-
-                                foreach (var configItem in jsonConfig)
-                                {
-                                    configList.Add((string)configItem.Value);
-                                }
-
-                                string[] config = configList.ToArray();
-
-                                for (int i = 0; i < mutator.configuration.GetAllFields().Count(); i++)
-                                {
-                                    var item = mutator.configuration.GetAllFields().ElementAt(i);
-                                    if (item.SerializeValue() != "")
-                                    {
-                                        item?.DeserializeValue(config[i]);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    currentMutatorList = targetMutatorList;
-                }
                 isListChanged = false;
+
+                var mutatorCountString = SteamMatchmaking.GetLobbyData(LobbySystem.instance.ActualLobbyID, HASH_LOBBYDATA_MUTATORCOUNT);
+                if (int.TryParse(mutatorCountString, out int mutatorCount))
+                {
+                    for (int i = 0; i < mutatorCount; i++)
+                    {
+                        string configStr = SteamMatchmaking.GetLobbyData(LobbySystem.instance.ActualLobbyID, i + HASH_LOBBYDATAH_MUTATOR);
+                        if (configStr != currentMutatorList[i])
+                            JsonUtility.FromJson<SerializedMutatorInfo>(configStr)
+                                .Deserialize(GameManager.instance.gameInfo);
+                        currentMutatorList[i] = configStr;
+                    }
+                }
+
 
                 if (doubleCheck == false)
                     return;

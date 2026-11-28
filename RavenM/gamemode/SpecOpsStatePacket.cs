@@ -79,7 +79,8 @@ namespace RavenM
             if (!LobbySystem.instance.InLobby)
                 return;
 
-            if (GameModeBase.activeGameMode.gameModeType != GameModeType.SpecOps)
+            if (GameModeBase.activeGameMode.gameModeName
+                != LobbySystem.instance.BuiltInGameModeDict[BuiltInGameMode.SpecOps])
                 return;
 
             if (__instance.team != (GameModeBase.activeGameMode as SpecOpsMode).attackingTeam)
